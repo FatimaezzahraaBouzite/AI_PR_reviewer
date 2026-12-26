@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI PR reviewer demo</title>
+<meta name="claude:search" content="An interactive demo of an AI code reviewer for GitHub pull requests. Step through two pushes of a sample pull request and watch the reviewer comment on only the new changes, remember earlier comments and mark fixed issues. Paste your own diff to review it. Looks like a GitHub pull request page with inline review comments.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#e6f4f9);--card:light-dark(#ffffff,#0c3242);--line:light-dark(#b9dbe6,#1d4b5e);--soft:light-dark(#3d5f6c,#9fc3d1);--pink:#ff2e7e;--add:light-dark(#e3f8e9,#0f3b2c);--del:light-dark(#fde7ea,#47202b);--ok:light-dark(#137a4b,#5fd39b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,52px)}h2{font-size:clamp(26px,3.4vw,36px);margin-bottom:12px}h3{font-size:19px}
+p{margin:.4em 0;max-width:68ch}.soft{color:var(--soft)}
+a{color:inherit;text-decoration-color:var(--pink);text-underline-offset:3px}
+header .lede{font-size:18px;margin-top:12px}
+.figs{display:flex;flex-wrap:wrap;gap:12px 40px;margin-top:22px}
+.fig b{display:block;font:700 clamp(30px,4vw,44px)/1 "Space Grotesk",sans-serif;color:var(--pink)}
+.fig span{font-size:14px;color:var(--soft)}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:20px;align-items:start}
+@media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.go{background:var(--pink);border-color:var(--pink);color:#fff}
+button:disabled{opacity:.55;cursor:wait}
+.prhead{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
+.prhead .sha{font:13px "JetBrains Mono",monospace;color:var(--soft)}
+.file{border-top:1px solid var(--line)}
+.file:first-of-type{border-top:0}
+.fname{padding:8px 16px;font:600 14px "JetBrains Mono",monospace;background:color-mix(in srgb,var(--bg) 55%,var(--card))}
+.diff{overflow-x:auto}
+.diff table{border-collapse:collapse;width:100%;font:13px/1.5 "JetBrains Mono",monospace}
+.diff td{padding:0 10px;white-space:pre;vertical-align:top}
+.diff td.n{width:1%;text-align:right;color:var(--soft);user-select:none}
+.diff tr.a td{background:var(--add)}.diff tr.d td{background:var(--del)}.diff tr.h td{color:var(--soft);padding-block:4px}
+.diff tr.c td{white-space:normal;padding:8px 10px 10px 54px;font:15px/1.5 Inter,sans-serif}
+.cm{border:1px solid var(--line);border-left:4px solid var(--pink);border-radius:8px;background:var(--card);padding:10px 12px;max-width:720px}
+.cm.medium{border-left-color:#f08a24}.cm.low{border-left-color:#c9a400}
+.cm .t{font-weight:600}.cm .tag{font-size:13px;color:var(--soft)}
+.cm pre{margin:8px 0 0;padding:8px;border-radius:6px;background:var(--add);font:13px "JetBrains Mono",monospace;overflow-x:auto}
+.fold{padding:6px 16px;font-size:13px;color:var(--soft)}
+aside.card{padding:16px}
+.counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.counts div{border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center}
+.counts b{display:block;font:700 28px "Space Grotesk",sans-serif}
+.counts span{font-size:13px;color:var(--soft)}
+ul.list{list-style:none;padding:0;margin:6px 0 12px}ul.list li{padding:4px 0;font-size:14px;border-bottom:1px dashed var(--line)}
+li.fixed{color:var(--ok)}li.fixed s{color:var(--soft)}
+details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:32px}
+pre.mem{font:12px/1.45 "JetBrains Mono",monospace;background:var(--bg);padding:10px;border-radius:8px;overflow:auto;max-height:260px;white-space:pre-wrap;overflow-wrap:anywhere}
+.engine{font-size:14px;color:var(--soft);margin-top:6px}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;counter-reset:s}
+@media(max-width:800px){.steps{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.steps div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.steps b{font-family:"Space Grotesk",sans-serif;font-size:17px;display:block;margin-bottom:4px}
+.steps p{font-size:15px;margin:0}
+.bars{display:grid;gap:14px;max-width:820px}
+.bar .lbl{display:flex;justify-content:space-between;gap:12px;font-size:15px}
+.bar .track{height:22px;border-radius:6px;background:color-mix(in srgb,var(--line) 50%,transparent);overflow:hidden}
+.bar .fill{height:100%;background:var(--ink)}.bar .fill.p{background:var(--pink)}
+textarea{width:100%;min-height:220px;font:13px/1.5 "JetBrains Mono",monospace;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
+select{font:16px Inter,sans-serif;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px}
+.note{font-size:14px;color:var(--soft)}
+.err{color:var(--pink);font-weight:600}
+@media(prefers-reduced-motion:no-preference){.cm{animation:in .25s ease-out}@keyframes in{from{opacity:0;transform:translateY(4px)}}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1>An AI reviewer that only reads what changed</h1>
+  <p class="lede">It comments on a pull request's diff, remembers what it already said, and on the next push reviews only the new commits. Step through a sample PR below, or paste your own diff.</p>
+  <div class="figs" id="figs"></div>
+</div></header>
+
+<main class="band" style="padding-top:0"><div class="wrap">
+  <div class="tabs" role="group" aria-label="Pushes">
+    <button id="t1" aria-pressed="true">Push 1: PR opened</button>
+    <button id="t2" aria-pressed="false">Push 2: two fixes and a new file</button>
+  </div>
+  <div class="stage">
+    <section class="card" aria-label="Pull request diff">
+      <div class="prhead"><h3>#42 Add login, validation and rate limiting</h3><span class="sha" id="scope"></span></div>
+      <div id="files"></div>
+    </section>
+    <aside class="card" aria-label="Review summary">
+      <h3>Review summary</h3>
+      <p class="note" id="sumline"></p>
+      <div class="counts"><div><b id="cNew">0</b><span>new</span></div><div><b id="cFix">0</b><span>fixed</span></div><div><b id="cOpen">0</b><span>still open</span></div></div>
+      <div id="lists"></div>
+      <details><summary>What the reviewer remembers</summary>
+        <p class="note">Stored as a hidden comment inside its own PR comment. No database.</p>
+        <pre class="mem" id="mem"></pre>
+      </details>
+      <div class="row"><select id="eng" aria-label="Review engine"><option value="rules">Offline rules engine</option></select><button id="rerun">Run again</button></div>
+      <p class="engine" id="engNote"></p>
+    </aside>
+  </div>
+</div></main>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>How it works</h2>
+  <div class="steps">
+    <div><b>PR opened or pushed</b><p>A GitHub Action starts on opened, synchronize and reopened events.</p></div>
+    <div><b>Only the new diff</b><p>It reads the last reviewed commit from its memory and fetches just last...head. A force push falls back to the full diff.</p></div>
+    <div><b>Claude reviews</b><p>Line-numbered hunks plus the list of open issues go to Claude, which answers in a fixed JSON schema.</p></div>
+    <div><b>Comments and memory</b><p>Inline comments on the right lines, a sticky summary, replies on fixed issues, and the new state saved in that summary.</p></div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>What incremental review saves on push 2</h2>
+  <div class="bars" id="bars"></div>
+  <p class="note">Measured on this sample PR with <code>examples/measure.py</code>. Tokens are estimated as characters divided by 4.</p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Review your own diff</h2>
+  <p>Paste the output of <code>git diff</code>. Results appear in the pull request view above.</p>
+  <textarea id="own" spellcheck="false" aria-label="Your diff"></textarea>
+  <div class="row"><button class="go" id="ownGo">Review this diff</button><span class="note" id="ownNote"></span></div>
+</div></section>
+
+<footer class="band" style="padding-top:0"><div class="wrap"><p class="note" id="foot">Built with Python, GitHub Actions and the Claude API.</p></div></footer>
+
+<script id="data" type="application/json">{"system": "You are a senior software engineer reviewing a GitHub pull request. You see a unified diff, not the whole repository. Review only the changes shown.\n\nHow the diff is shown:\n- Each file starts with \"### File: \u003cpath>\".\n- Every line is prefixed with its line number in the NEW version of the file, then a marker: \"+\" added, \"-\" removed (no new line number), \" \" unchanged context.\n\nWhat to report:\n- bug: incorrect logic, crashes, wrong edge cases, race conditions, resource leaks, broken error handling.\n- security: injection, unsafe deserialization, secrets in code, missing auth checks, unsafe crypto or comparisons, path traversal, SSRF.\n- suggestion: a clear, concrete improvement to readability, performance or maintainability. Only when it is worth a reviewer's time.\n\nRules:\n- Comment only on lines marked \"+\". Use the exact new-file line number shown.\n- Use the file path exactly as written after \"### File:\".\n- Be specific: say what is wrong, why it matters, and how to fix it. No praise, no restating the code, no generic advice (\"add tests\", \"add comments\").\n- Do not speculate about code you cannot see. If something depends on code outside the diff, only flag it when the diff itself makes the problem likely.\n- Severity: high = will break or is exploitable; medium = likely bug or real risk; low = minor issue or improvement.\n- \"suggestion\" field: replacement code for the flagged line(s) when a small, exact fix exists; otherwise an empty string.\n- Never repeat an issue listed under \"Already reported\". If the new changes fix one of those issues, put its id in resolved_ids. Only mark an issue resolved when the diff clearly fixes it.\n- It is fine to return no findings. Quality over quantity.\n", "push1": "diff --git a/app/auth.py b/app/auth.py\nnew file mode 100644\nindex 0000000..e5d3618\n--- /dev/null\n+++ b/app/auth.py\n@@ -0,0 +1,46 @@\n+import hashlib\n+import logging\n+\n+from app.db import connect\n+\n+log = logging.getLogger(__name__)\n+\n+SECRET_KEY = \"s3cr3t-signing-key-123\"\n+MAX_ATTEMPTS = 5\n+\n+\n+def hash_password(password, salt):\n+    return hashlib.sha256((salt + password).encode()).hexdigest()\n+\n+\n+def find_user(username):\n+    conn = connect()\n+    cur = conn.execute(f\"SELECT id, password_hash, salt, attempts FROM users WHERE name = '{username}'\")\n+    return cur.fetchone()\n+\n+\n+def login(username, password):\n+    row = find_user(username)\n+    if row is None:\n+        return None\n+    user_id, password_hash, salt, attempts = row\n+    if attempts > MAX_ATTEMPTS:\n+        raise PermissionError(\"account locked\")\n+    if hash_password(password, salt) == password_hash:\n+        return create_session(user_id)\n+    record_failed_attempt(user_id)\n+    return None\n+\n+\n+def record_failed_attempt(user_id):\n+    try:\n+        conn = connect()\n+        conn.execute(\"UPDATE users SET attempts = attempts + 1 WHERE id = ?\", (user_id,))\n+        conn.commit()\n+    except:\n+        pass\n+\n+\n+def create_session(user_id):\n+    # TODO: sign the session token with SECRET_KEY\n+    return f\"session-{user_id}\"\ndiff --git a/app/rate_limit.py b/app/rate_limit.py\nnew file mode 100644\nindex 0000000..02cf15a\n--- /dev/null\n+++ b/app/rate_limit.py\n@@ -0,0 +1,25 @@\n+\"\"\"A small in-memory sliding-window rate limiter for the login endpoint.\"\"\"\n+\n+import time\n+from collections import defaultdict, deque\n+\n+\n+class RateLimiter:\n+    def __init__(self, max_requests: int, window_seconds: float, clock=time.monotonic):\n+        self.max_requests = max_requests\n+        self.window = window_seconds\n+        self.clock = clock\n+        self._hits: dict[str, deque] = defaultdict(deque)\n+\n+    def allow(self, key: str) -> bool:\n+        now = self.clock()\n+        hits = self._hits[key]\n+        while hits and now - hits[0] >= self.window:\n+            hits.popleft()\n+        if len(hits) >= self.max_requests:\n+            return False\n+        hits.append(now)\n+        return True\n+\n+    def reset(self, key: str) -> None:\n+        self._hits.pop(key, None)\ndiff --git a/app/validators.py b/app/validators.py\nnew file mode 100644\nindex 0000000..fee0ff1\n--- /dev/null\n+++ b/app/validators.py\n@@ -0,0 +1,41 @@\n+\"\"\"Input validation for the signup and login forms.\"\"\"\n+\n+import re\n+\n+USERNAME_RE = re.compile(r\"^[a-z0-9_]{3,32}$\")\n+EMAIL_RE = re.compile(r\"^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$\", re.IGNORECASE)\n+MIN_PASSWORD_LENGTH = 12\n+\n+\n+class ValidationError(ValueError):\n+    \"\"\"Raised when a form field is invalid.\"\"\"\n+\n+\n+def validate_username(username: str) -> str:\n+    username = username.strip().lower()\n+    if not USERNAME_RE.match(username):\n+        raise ValidationError(\"Usernames are 3-32 characters: letters, digits and underscores.\")\n+    return username\n+\n+\n+def validate_email(email: str) -> str:\n+    email = email.strip()\n+    if not EMAIL_RE.match(email):\n+        raise ValidationError(\"Enter a valid email address.\")\n+    return email\n+\n+\n+def validate_password(password: str) -> str:\n+    if len(password) \u003c MIN_PASSWORD_LENGTH:\n+        raise ValidationError(f\"Passwords need at least {MIN_PASSWORD_LENGTH} characters.\")\n+    if password.isdigit() or password.isalpha():\n+        raise ValidationError(\"Use a mix of letters and numbers or symbols.\")\n+    return password\n+\n+\n+def validate_signup(form: dict) -> dict:\n+    return {\n+        \"username\": validate_username(form.get(\"username\", \"\")),\n+        \"email\": validate_email(form.get(\"email\", \"\")),\n+        \"password\": validate_password(form.get(\"password\", \"\")),\n+    }\ndiff --git a/tests/test_rate_limit.py b/tests/test_rate_limit.py\nnew file mode 100644\nindex 0000000..b148873\n--- /dev/null\n+++ b/tests/test_rate_limit.py\n@@ -0,0 +1,15 @@\n+from app.rate_limit import RateLimiter\n+\n+\n+def test_blocks_after_limit_and_recovers():\n+    now = [0.0]\n+    rl = RateLimiter(max_requests=2, window_seconds=10, clock=lambda: now[0])\n+    assert rl.allow(\"ip\") and rl.allow(\"ip\")\n+    assert not rl.allow(\"ip\")\n+    now[0] = 10.0\n+    assert rl.allow(\"ip\")\n+\n+\n+def test_keys_are_independent():\n+    rl = RateLimiter(max_requests=1, window_seconds=60)\n+    assert rl.allow(\"a\") and rl.allow(\"b\")\ndiff --git a/tests/test_validators.py b/tests/test_validators.py\nnew file mode 100644\nindex 0000000..49958f0\n--- /dev/null\n+++ b/tests/test_validators.py\n@@ -0,0 +1,26 @@\n+import pytest\n+\n+from app.validators import ValidationError, validate_email, validate_password, validate_username\n+\n+\n+def test_username_is_normalised():\n+    assert validate_username(\"  Fatima_01 \") == \"fatima_01\"\n+\n+\n+@pytest.mark.parametrize(\"bad\", [\"ab\", \"has space\", \"x\" * 33, \"dash-name\"])\n+def test_bad_usernames(bad):\n+    with pytest.raises(ValidationError):\n+        validate_username(bad)\n+\n+\n+def test_email():\n+    assert validate_email(\"a@b.co\") == \"a@b.co\"\n+    with pytest.raises(ValidationError):\n+        validate_email(\"not-an-email\")\n+\n+\n+def test_password_rules():\n+    assert validate_password(\"correct-horse-42\")\n+    for bad in [\"short1!\", \"onlyletterslong\", \"123456789012\"]:\n+        with pytest.raises(ValidationError):\n+            validate_password(bad)\n", "push2": "diff --git a/app/admin.py b/app/admin.py\nnew file mode 100644\nindex 0000000..461b149\n--- /dev/null\n+++ b/app/admin.py\n@@ -0,0 +1,5 @@\n+def run_report(session, expression):\n+    \"\"\"Evaluate a reporting expression sent by the admin dashboard.\"\"\"\n+    if not session:\n+        raise PermissionError(\"login required\")\n+    return eval(expression)\ndiff --git a/app/auth.py b/app/auth.py\nindex e5d3618..0381090 100644\n--- a/app/auth.py\n+++ b/app/auth.py\n@@ -1,4 +1,5 @@\n import hashlib\n+import hmac\n import logging\n \n from app.db import connect\n@@ -15,7 +16,9 @@ def hash_password(password, salt):\n \n def find_user(username):\n     conn = connect()\n-    cur = conn.execute(f\"SELECT id, password_hash, salt, attempts FROM users WHERE name = '{username}'\")\n+    cur = conn.execute(\n+        \"SELECT id, password_hash, salt, attempts FROM users WHERE name = ?\", (username,)\n+    )\n     return cur.fetchone()\n \n \n@@ -26,7 +29,7 @@ def login(username, password):\n     user_id, password_hash, salt, attempts = row\n     if attempts > MAX_ATTEMPTS:\n         raise PermissionError(\"account locked\")\n-    if hash_password(password, salt) == password_hash:\n+    if hmac.compare_digest(hash_password(password, salt), password_hash):\n         return create_session(user_id)\n     record_failed_attempt(user_id)\n     return None\n", "push2full": "diff --git a/app/admin.py b/app/admin.py\nnew file mode 100644\nindex 0000000..461b149\n--- /dev/null\n+++ b/app/admin.py\n@@ -0,0 +1,5 @@\n+def run_report(session, expression):\n+    \"\"\"Evaluate a reporting expression sent by the admin dashboard.\"\"\"\n+    if not session:\n+        raise PermissionError(\"login required\")\n+    return eval(expression)\ndiff --git a/app/auth.py b/app/auth.py\nnew file mode 100644\nindex 0000000..0381090\n--- /dev/null\n+++ b/app/auth.py\n@@ -0,0 +1,49 @@\n+import hashlib\n+import hmac\n+import logging\n+\n+from app.db import connect\n+\n+log = logging.getLogger(__name__)\n+\n+SECRET_KEY = \"s3cr3t-signing-key-123\"\n+MAX_ATTEMPTS = 5\n+\n+\n+def hash_password(password, salt):\n+    return hashlib.sha256((salt + password).encode()).hexdigest()\n+\n+\n+def find_user(username):\n+    conn = connect()\n+    cur = conn.execute(\n+        \"SELECT id, password_hash, salt, attempts FROM users WHERE name = ?\", (username,)\n+    )\n+    return cur.fetchone()\n+\n+\n+def login(username, password):\n+    row = find_user(username)\n+    if row is None:\n+        return None\n+    user_id, password_hash, salt, attempts = row\n+    if attempts > MAX_ATTEMPTS:\n+        raise PermissionError(\"account locked\")\n+    if hmac.compare_digest(hash_password(password, salt), password_hash):\n+        return create_session(user_id)\n+    record_failed_attempt(user_id)\n+    return None\n+\n+\n+def record_failed_attempt(user_id):\n+    try:\n+        conn = connect()\n+        conn.execute(\"UPDATE users SET attempts = attempts + 1 WHERE id = ?\", (user_id,))\n+        conn.commit()\n+    except:\n+        pass\n+\n+\n+def create_session(user_id):\n+    # TODO: sign the session token with SECRET_KEY\n+    return f\"session-{user_id}\"\ndiff --git a/app/rate_limit.py b/app/rate_limit.py\nnew file mode 100644\nindex 0000000..02cf15a\n--- /dev/null\n+++ b/app/rate_limit.py\n@@ -0,0 +1,25 @@\n+\"\"\"A small in-memory sliding-window rate limiter for the login endpoint.\"\"\"\n+\n+import time\n+from collections import defaultdict, deque\n+\n+\n+class RateLimiter:\n+    def __init__(self, max_requests: int, window_seconds: float, clock=time.monotonic):\n+        self.max_requests = max_requests\n+        self.window = window_seconds\n+        self.clock = clock\n+        self._hits: dict[str, deque] = defaultdict(deque)\n+\n+    def allow(self, key: str) -> bool:\n+        now = self.clock()\n+        hits = self._hits[key]\n+        while hits and now - hits[0] >= self.window:\n+            hits.popleft()\n+        if len(hits) >= self.max_requests:\n+            return False\n+        hits.append(now)\n+        return True\n+\n+    def reset(self, key: str) -> None:\n+        self._hits.pop(key, None)\ndiff --git a/app/validators.py b/app/validators.py\nnew file mode 100644\nindex 0000000..fee0ff1\n--- /dev/null\n+++ b/app/validators.py\n@@ -0,0 +1,41 @@\n+\"\"\"Input validation for the signup and login forms.\"\"\"\n+\n+import re\n+\n+USERNAME_RE = re.compile(r\"^[a-z0-9_]{3,32}$\")\n+EMAIL_RE = re.compile(r\"^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$\", re.IGNORECASE)\n+MIN_PASSWORD_LENGTH = 12\n+\n+\n+class ValidationError(ValueError):\n+    \"\"\"Raised when a form field is invalid.\"\"\"\n+\n+\n+def validate_username(username: str) -> str:\n+    username = username.strip().lower()\n+    if not USERNAME_RE.match(username):\n+        raise ValidationError(\"Usernames are 3-32 characters: letters, digits and underscores.\")\n+    return username\n+\n+\n+def validate_email(email: str) -> str:\n+    email = email.strip()\n+    if not EMAIL_RE.match(email):\n+        raise ValidationError(\"Enter a valid email address.\")\n+    return email\n+\n+\n+def validate_password(password: str) -> str:\n+    if len(password) \u003c MIN_PASSWORD_LENGTH:\n+        raise ValidationError(f\"Passwords need at least {MIN_PASSWORD_LENGTH} characters.\")\n+    if password.isdigit() or password.isalpha():\n+        raise ValidationError(\"Use a mix of letters and numbers or symbols.\")\n+    return password\n+\n+\n+def validate_signup(form: dict) -> dict:\n+    return {\n+        \"username\": validate_username(form.get(\"username\", \"\")),\n+        \"email\": validate_email(form.get(\"email\", \"\")),\n+        \"password\": validate_password(form.get(\"password\", \"\")),\n+    }\ndiff --git a/tests/test_rate_limit.py b/tests/test_rate_limit.py\nnew file mode 100644\nindex 0000000..b148873\n--- /dev/null\n+++ b/tests/test_rate_limit.py\n@@ -0,0 +1,15 @@\n+from app.rate_limit import RateLimiter\n+\n+\n+def test_blocks_after_limit_and_recovers():\n+    now = [0.0]\n+    rl = RateLimiter(max_requests=2, window_seconds=10, clock=lambda: now[0])\n+    assert rl.allow(\"ip\") and rl.allow(\"ip\")\n+    assert not rl.allow(\"ip\")\n+    now[0] = 10.0\n+    assert rl.allow(\"ip\")\n+\n+\n+def test_keys_are_independent():\n+    rl = RateLimiter(max_requests=1, window_seconds=60)\n+    assert rl.allow(\"a\") and rl.allow(\"b\")\ndiff --git a/tests/test_validators.py b/tests/test_validators.py\nnew file mode 100644\nindex 0000000..49958f0\n--- /dev/null\n+++ b/tests/test_validators.py\n@@ -0,0 +1,26 @@\n+import pytest\n+\n+from app.validators import ValidationError, validate_email, validate_password, validate_username\n+\n+\n+def test_username_is_normalised():\n+    assert validate_username(\"  Fatima_01 \") == \"fatima_01\"\n+\n+\n+@pytest.mark.parametrize(\"bad\", [\"ab\", \"has space\", \"x\" * 33, \"dash-name\"])\n+def test_bad_usernames(bad):\n+    with pytest.raises(ValidationError):\n+        validate_username(bad)\n+\n+\n+def test_email():\n+    assert validate_email(\"a@b.co\") == \"a@b.co\"\n+    with pytest.raises(ValidationError):\n+        validate_email(\"not-an-email\")\n+\n+\n+def test_password_rules():\n+    assert validate_password(\"correct-horse-42\")\n+    for bad in [\"short1!\", \"onlyletterslong\", \"123456789012\"]:\n+        with pytest.raises(ValidationError):\n+            validate_password(bad)\n", "sha1": "3f9c2e1a7d", "sha2": "b81d04c9e2", "rules": [{"pattern": "(password|secret|token)\\w*\\s*==|==\\s*\\w*(password|secret|token)", "flags": "i", "severity": "high", "category": "security", "title": "Timing-unsafe secret comparison", "message": "Comparing secrets with == leaks timing information. Use hmac.compare_digest or a constant-time compare."}, {"pattern": "\\beval\\(|\\bexec\\(", "flags": "", "severity": "high", "category": "security", "title": "Dynamic code execution", "message": "eval/exec on data that may come from users allows arbitrary code execution."}, {"pattern": "(api[_-]?key|secret|password|token)\\w*\\s*=\\s*['\\\"][^'\\\"]{6,}['\\\"]", "flags": "i", "severity": "high", "category": "security", "title": "Hard-coded credential", "message": "A credential appears to be committed in code. Load it from the environment or a secret store."}, {"pattern": "execute\\(\\s*f['\\\"].*\\{|execute\\(.*['\\\"]\\s*(%|\\+)\\s*\\w", "flags": "i", "severity": "high", "category": "security", "title": "Possible SQL injection", "message": "The query is built from string formatting. Use parameterized queries."}, {"pattern": "except\\s*:\\s*$|except\\s+Exception\\s*:\\s*pass", "flags": "", "severity": "medium", "category": "bug", "title": "Exception swallowed", "message": "A bare except hides real errors. Catch specific exceptions and log or re-raise."}, {"pattern": "\\bTODO\\b|\\bFIXME\\b", "flags": "", "severity": "low", "category": "suggestion", "title": "Unresolved TODO", "message": "This TODO ships with the change. Track it in an issue or resolve it before merging."}], "figs": [["93%", "fewer diff lines read on the second push"], ["0", "old comments repeated after the new push"], ["2 of 2", "fixes noticed and marked resolved"]], "bars": [{"label": "Changed lines sent", "full": 161, "inc": 12, "max": 161}, {"label": "Prompt tokens (estimate)", "full": 2063, "inc": 935, "max": 2063}], "repo": ""}</script>
+<script>
+{
+const DATA = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---------- unified diff parser (same rules as reviewer/diff_parser.py)
+function parseDiff(text){
+  const files=[]; let f=null, h=null, o=0, n=0;
+  for (const raw of text.split('\n')){
+    if (raw.startsWith('diff --git ')){ const m=raw.match(/ b\/(.+)$/); f={path:m?m[1]:raw.slice(11),hunks:[],isNew:false,deleted:false,binary:false}; files.push(f); h=null; continue; }
+    if (!f) { if (raw.startsWith('+++ ')){ f={path:raw.slice(4).replace(/^b\//,'').split('\t')[0],hunks:[],isNew:false,deleted:false,binary:false}; files.push(f);} continue; }
+    const hm = raw.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hm){ h={header:raw,lines:[]}; f.hunks.push(h); o=+hm[1]; n=+hm[2]; continue; }
+    if (!h){ if (raw.startsWith('new file')) f.isNew=true; if (raw.startsWith('deleted file')) f.deleted=true; if (raw.startsWith('Binary')) f.binary=true; continue; }
+    if (raw.startsWith('\\')) continue;
+    const k = raw[0] || ' ', c = raw.slice(1);
+    if (k==='+') h.lines.push({k,c,n:n++}); else if (k==='-') h.lines.push({k,c,o:o++}); else if (k===' ') {h.lines.push({k:' ',c,n:n++}); o++;}
+  }
+  return files;
+}
+const added = f => new Set(f.hunks.flatMap(h=>h.lines.filter(l=>l.k==='+').map(l=>l.n)));
+const shown = f => new Set(f.hunks.flatMap(h=>h.lines.filter(l=>l.k!=='-').map(l=>l.n)));
+function render(files){
+  return files.filter(f=>!f.binary&&!f.deleted).map(f=>'### File: '+f.path+(f.isNew?' (new file)':'')+'\n'+
+    f.hunks.map(h=>h.header+'\n'+h.lines.map(l=>(l.n!=null?String(l.n).padStart(5):'     ')+' '+l.k+' '+l.c).join('\n')).join('\n')).join('\n\n');
+}
+
+// ---------- engines
+const RULES = DATA.rules.map(r=>({re:new RegExp(r.pattern,r.flags),sev:r.severity,cat:r.category,title:r.title,msg:r.message}));
+function rulesEngine(files, previous){
+  const findings=[], resolved=[];
+  for (const f of files){
+    const removed=[];
+    for (const h of f.hunks) for (const l of h.lines){
+      if (l.k==='-'){ removed.push(l.c); continue; }
+      if (l.k!=='+') continue;
+      const r = RULES.find(r=>r.re.test(l.c));
+      if (r) findings.push({path:f.path,line:l.n,severity:r.sev,category:r.cat,title:r.title,message:r.msg,suggestion:''});
+    }
+    for (const p of previous.filter(p=>p.path===f.path)){
+      const r = RULES.find(r=>r.title===p.title);
+      if (r && removed.some(c=>r.re.test(c))) resolved.push(p.id);
+    }
+  }
+  return {summary:'The rules engine found '+findings.length+' potential issue(s).',findings,resolved_ids:resolved};
+}
+let sample=null;
+async function claudeEngine(files, previous, incremental){
+  const prev = previous.length ? previous.map(p=>`- id=${p.id} | ${p.path}:${p.line} | ${p.severity} ${p.category} | ${p.title}`).join('\n') : 'None.';
+  const prompt = DATA.system + '\n\n' +
+    (incremental ? 'This PR was reviewed before. The diff below contains ONLY the changes pushed since the last review.' : 'This is the full diff of the pull request.') +
+    '\n\n<already_reported>\n' + prev + '\n</already_reported>\n\n<diff>\n' + render(files) + '\n</diff>\n\n' +
+    'Answer with JSON only, exactly this shape: {"summary": string, "findings": [{"path": string, "line": integer, "severity": "high"|"medium"|"low", "category": "bug"|"security"|"suggestion", "title": string, "message": string, "suggestion": string}], "resolved_ids": [string]}';
+  const v = await sample.json(prompt, {modelTier:'default'});
+  return {summary:String(v?.summary||''),findings:Array.isArray(v?.findings)?v.findings:[],resolved_ids:Array.isArray(v?.resolved_ids)?v.resolved_ids.map(String):[]};
+}
+
+// ---------- memory, anchoring and de-duplication (mirrors reviewer/core.py)
+const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+let seq = 0;
+function anchor(f, file){
+  const a = added(file); if (a.has(f.line)) return f.line;
+  if (shown(file).has(f.line)) return null;
+  let best=null; for (const n of a) if (best===null || Math.abs(n-f.line)<Math.abs(best-f.line)) best=n;
+  return best!==null && Math.abs(best-f.line)<=3 ? best : null;
+}
+const isDup = (c, open) => open.some(o=>o.path===c.path&&o.category===c.category&&(Math.abs(o.line-c.line)<=3||(norm(o.title)===norm(c.title)&&Math.abs(o.line-c.line)<=40)));
+function apply(state, files, raw, sha){
+  const open = state.findings.filter(f=>f.status==='open');
+  const shownIds = new Set(open.filter(o=>files.some(f=>f.path===o.path)).map(o=>o.id));
+  const resolved=[];
+  for (const id of raw.resolved_ids){ const f=state.findings.find(x=>x.id===id&&x.status==='open'); if (f&&shownIds.has(id)){ f.status='fixed'; f.fixed_in=sha; resolved.push(f);} }
+  const fresh=[]; let repeats=0;
+  for (const r of raw.findings){
+    const sev=String(r.severity).toLowerCase(), cat=String(r.category).toLowerCase();
+    if (!['high','medium','low'].includes(sev)||!['bug','security','suggestion'].includes(cat)) continue;
+    const file = files.find(f=>f.path===String(r.path).replace(/^\.\//,'')); if (!file) continue;
+    const line = anchor({line:+r.line}, file); if (line===null) continue;
+    const f = {id:'f'+(++seq),path:file.path,line,severity:sev,category:cat,title:String(r.title),message:String(r.message),suggestion:String(r.suggestion||''),status:'open',first_seen:sha};
+    if (isDup(f, state.findings.filter(x=>x.status==='open')) || fresh.some(x=>x.path===f.path&&x.line===f.line)) { repeats++; continue; }
+    fresh.push(f);
+  }
+  state.findings.push(...fresh);
+  state.last_reviewed_sha = sha;
+  state.runs.push({sha, mode: state.runs.length ? 'incremental' : 'full', new: fresh.length, fixed: resolved.length});
+  return {fresh, resolved, repeats, summary: raw.summary};
+}
+
+// ---------- UI
+const PUSHES = [
+  {sha:DATA.sha1, diff:DATA.push1, pr:DATA.push1, label:'Full diff at '},
+  {sha:DATA.sha2, diff:DATA.push2, pr:DATA.push2full, label:'Only commits since '+DATA.sha1.slice(0,7)+', up to '},
+];
+let state, results=[], current=0, busy=false;
+const ICON = {high:'High', medium:'Medium', low:'Low'};
+
+function commentHTML(f){
+  return `<div class="cm ${f.severity}"><div class="t">${esc(f.title)}</div><div class="tag">${ICON[f.severity]} · ${esc(f.category)}</div><p>${esc(f.message)}</p>${f.suggestion?`<pre>${esc(f.suggestion)}</pre>`:''}</div>`;
+}
+function drawDiff(files, comments, ownLabel){
+  const byLine = {}; for (const c of comments) (byLine[c.path+':'+c.line] ||= []).push(c);
+  $('files').innerHTML = files.filter(f=>!f.binary).map(f=>{
+    const rows = f.hunks.map(h=>`<tr class="h"><td class="n"></td><td>${esc(h.header)}</td></tr>`+h.lines.map(l=>{
+      const cls = l.k==='+'?'a':l.k==='-'?'d':'';
+      const cm = l.n!=null && l.k==='+' ? (byLine[f.path+':'+l.n]||[]).map(c=>`<tr class="c"><td colspan="2">${commentHTML(c)}</td></tr>`).join('') : '';
+      return `<tr class="${cls}"><td class="n">${l.n??''}</td><td>${esc(l.k+' '+l.c)}</td></tr>`+cm;
+    }).join('')).join('');
+    return `<div class="file"><div class="fname">${esc(f.path)}</div><div class="diff"><table>${rows}</table></div></div>`;
+  }).join('') || '<p class="fold">No reviewable changes.</p>';
+}
+function drawSide(res){
+  const snap = res.snap || state;
+  const open = snap.findings.filter(f=>f.status==='open');
+  $('cNew').textContent = res.fresh.length; $('cFix').textContent = res.resolved.length; $('cOpen').textContent = open.length;
+  $('sumline').textContent = res.summary + (res.repeats ? ` ${res.repeats} repeated comment(s) were held back.` : '');
+  const freshIds = new Set(res.fresh.map(f=>f.id));
+  const older = open.filter(f=>!freshIds.has(f.id));
+  $('lists').innerHTML =
+    (res.resolved.length?'<h3>Fixed since last review</h3><ul class="list">'+res.resolved.map(f=>`<li class="fixed">Fixed: <s>${esc(f.path)}:${f.line} ${esc(f.title)}</s></li>`).join('')+'</ul>':'') +
+    (older.length?'<h3>Still open from earlier</h3><ul class="list">'+older.map(f=>`<li>${esc(f.path)}:${f.line} ${esc(f.title)}</li>`).join('')+'</ul>':'');
+  $('mem').textContent = JSON.stringify({last_reviewed_sha:snap.last_reviewed_sha, findings:snap.findings.map(({id,path,line,severity,category,title,status})=>({id,path,line,severity,category,title,status})), runs:snap.runs}, null, 2);
+}
+function show(i){
+  current=i; $('t1').setAttribute('aria-pressed', i===0); $('t2').setAttribute('aria-pressed', i===1);
+  const r = results[i]; if (!r) return;
+  $('scope').textContent = r.scope;
+  drawDiff(r.files, r.fresh); drawSide(r);
+}
+async function runAll(){
+  if (busy) return; busy=true; $('rerun').disabled=true; $('ownGo').disabled=true;
+  const eng = $('eng').value; state={last_reviewed_sha:'',findings:[],runs:[]}; results=[]; seq=0;
+  try{
+    for (let i=0;i<PUSHES.length;i++){
+      const p=PUSHES[i]; const files=parseDiff(p.diff);
+      const previous=state.findings.filter(f=>f.status==='open');
+      $('engNote').textContent = eng==='claude' ? `Claude is reviewing push ${i+1}...` : '';
+      const raw = eng==='claude' ? await claudeEngine(files, previous, i>0) : rulesEngine(files, previous);
+      const res = apply(state, files, raw, p.sha);
+      results.push({...res, files, scope:p.label+p.sha.slice(0,7), snap:JSON.parse(JSON.stringify(state))});
+      if (i===current) show(i);
+    }
+    $('engNote').textContent = eng==='claude' ? 'Reviewed live by Claude.' : engineNote();
+  }catch(e){
+    $('engNote').innerHTML = '<span class="err">'+esc(e?.code==='rate_limited'?'Claude is busy. Try again in a minute.':(e?.message||'The review failed.'))+'</span>';
+  }
+  show(current); busy=false; $('rerun').disabled=false; $('ownGo').disabled=false;
+}
+function engineNote(){ return sample ? 'Switch to Claude for a live review.' : 'Live Claude reviews run when this page is opened in Claude. The rules engine here is the offline engine from the repo.'; }
+
+async function reviewOwn(){
+  const text=$('own').value; const files=parseDiff(text).filter(f=>!f.binary&&!f.deleted&&f.hunks.length);
+  if (!files.length){ $('ownNote').textContent='That does not look like a unified diff.'; return; }
+  if (render(files).length>60000){ $('ownNote').textContent='That diff is large; the demo reviews up to about 60,000 characters.'; return; }
+  busy=true; $('ownGo').disabled=true; $('ownNote').textContent = $('eng').value==='claude'?'Claude is reviewing...':'';
+  try{
+    const own={last_reviewed_sha:'',findings:[],runs:[]}; const saved=state; state=own;
+    const raw = $('eng').value==='claude' ? await claudeEngine(files, [], false) : rulesEngine(files, []);
+    const res = apply(state, files, raw, 'your-diff'); res.snap = JSON.parse(JSON.stringify(state));
+    $('t1').setAttribute('aria-pressed',false); $('t2').setAttribute('aria-pressed',false);
+    $('scope').textContent='Your diff'; drawDiff(files,res.fresh); drawSide(res); state=saved;
+    $('ownNote').textContent = res.fresh.length+' comment(s). Shown in the pull request view above.';
+    document.querySelector('main').scrollIntoView({behavior:'smooth'});
+  }catch(e){ $('ownNote').textContent = e?.code==='rate_limited'?'Claude is busy. Try again in a minute.':'The review failed.'; }
+  busy=false; $('ownGo').disabled=false;
+}
+
+$('figs').innerHTML = DATA.figs.map(f=>`<div class="fig"><b>${esc(f[0])}</b><span>${esc(f[1])}</span></div>`).join('');
+$('bars').innerHTML = DATA.bars.map(b=>`<div class="bar"><div class="lbl"><span>${esc(b.label)}: re-review whole PR</span><b>${b.full.toLocaleString()}</b></div><div class="track"><div class="fill" style="width:${b.full/b.max*100}%"></div></div>
+  <div class="lbl"><span>${esc(b.label)}: incremental</span><b>${b.inc.toLocaleString()}</b></div><div class="track"><div class="fill p" style="width:${b.inc/b.max*100}%"></div></div></div>`).join('');
+$('own').value = DATA.push1;
+$('t1').addEventListener('click',()=>show(0));
+$('t2').addEventListener('click',()=>show(1));
+$('rerun').addEventListener('click',runAll);
+$('eng').addEventListener('change',runAll);
+$('ownGo').addEventListener('click',reviewOwn);
+$('engNote').textContent = engineNote();
+if (DATA.repo) $('foot').innerHTML = 'Built with Python, GitHub Actions and the Claude API. <a href="'+esc(DATA.repo)+'">Source on GitHub</a>.';
+runAll();
+
+window.claude?.use?.('sample').then(s=>{
+  if (!s) return; sample=s;
+  const o=document.createElement('option'); o.value='claude'; o.textContent='Claude (live)'; $('eng').prepend(o);
+  $('engNote').textContent = engineNote();
+}).catch(()=>{});
+}
+</script>
+</body>
+</html>

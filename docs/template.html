@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI PR reviewer demo</title>
+<meta name="claude:search" content="An interactive demo of an AI code reviewer for GitHub pull requests. Step through two pushes of a sample pull request and watch the reviewer comment on only the new changes, remember earlier comments and mark fixed issues. Paste your own diff to review it. Looks like a GitHub pull request page with inline review comments.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#e6f4f9);--card:light-dark(#ffffff,#0c3242);--line:light-dark(#b9dbe6,#1d4b5e);--soft:light-dark(#3d5f6c,#9fc3d1);--pink:#ff2e7e;--add:light-dark(#e3f8e9,#0f3b2c);--del:light-dark(#fde7ea,#47202b);--ok:light-dark(#137a4b,#5fd39b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,52px)}h2{font-size:clamp(26px,3.4vw,36px);margin-bottom:12px}h3{font-size:19px}
+p{margin:.4em 0;max-width:68ch}.soft{color:var(--soft)}
+a{color:inherit;text-decoration-color:var(--pink);text-underline-offset:3px}
+header .lede{font-size:18px;margin-top:12px}
+.figs{display:flex;flex-wrap:wrap;gap:12px 40px;margin-top:22px}
+.fig b{display:block;font:700 clamp(30px,4vw,44px)/1 "Space Grotesk",sans-serif;color:var(--pink)}
+.fig span{font-size:14px;color:var(--soft)}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:20px;align-items:start}
+@media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.go{background:var(--pink);border-color:var(--pink);color:#fff}
+button:disabled{opacity:.55;cursor:wait}
+.prhead{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
+.prhead .sha{font:13px "JetBrains Mono",monospace;color:var(--soft)}
+.file{border-top:1px solid var(--line)}
+.file:first-of-type{border-top:0}
+.fname{padding:8px 16px;font:600 14px "JetBrains Mono",monospace;background:color-mix(in srgb,var(--bg) 55%,var(--card))}
+.diff{overflow-x:auto}
+.diff table{border-collapse:collapse;width:100%;font:13px/1.5 "JetBrains Mono",monospace}
+.diff td{padding:0 10px;white-space:pre;vertical-align:top}
+.diff td.n{width:1%;text-align:right;color:var(--soft);user-select:none}
+.diff tr.a td{background:var(--add)}.diff tr.d td{background:var(--del)}.diff tr.h td{color:var(--soft);padding-block:4px}
+.diff tr.c td{white-space:normal;padding:8px 10px 10px 54px;font:15px/1.5 Inter,sans-serif}
+.cm{border:1px solid var(--line);border-left:4px solid var(--pink);border-radius:8px;background:var(--card);padding:10px 12px;max-width:720px}
+.cm.medium{border-left-color:#f08a24}.cm.low{border-left-color:#c9a400}
+.cm .t{font-weight:600}.cm .tag{font-size:13px;color:var(--soft)}
+.cm pre{margin:8px 0 0;padding:8px;border-radius:6px;background:var(--add);font:13px "JetBrains Mono",monospace;overflow-x:auto}
+.fold{padding:6px 16px;font-size:13px;color:var(--soft)}
+aside.card{padding:16px}
+.counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.counts div{border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center}
+.counts b{display:block;font:700 28px "Space Grotesk",sans-serif}
+.counts span{font-size:13px;color:var(--soft)}
+ul.list{list-style:none;padding:0;margin:6px 0 12px}ul.list li{padding:4px 0;font-size:14px;border-bottom:1px dashed var(--line)}
+li.fixed{color:var(--ok)}li.fixed s{color:var(--soft)}
+details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:32px}
+pre.mem{font:12px/1.45 "JetBrains Mono",monospace;background:var(--bg);padding:10px;border-radius:8px;overflow:auto;max-height:260px;white-space:pre-wrap;overflow-wrap:anywhere}
+.engine{font-size:14px;color:var(--soft);margin-top:6px}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;counter-reset:s}
+@media(max-width:800px){.steps{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.steps div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.steps b{font-family:"Space Grotesk",sans-serif;font-size:17px;display:block;margin-bottom:4px}
+.steps p{font-size:15px;margin:0}
+.bars{display:grid;gap:14px;max-width:820px}
+.bar .lbl{display:flex;justify-content:space-between;gap:12px;font-size:15px}
+.bar .track{height:22px;border-radius:6px;background:color-mix(in srgb,var(--line) 50%,transparent);overflow:hidden}
+.bar .fill{height:100%;background:var(--ink)}.bar .fill.p{background:var(--pink)}
+textarea{width:100%;min-height:220px;font:13px/1.5 "JetBrains Mono",monospace;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
+select{font:16px Inter,sans-serif;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px}
+.note{font-size:14px;color:var(--soft)}
+.err{color:var(--pink);font-weight:600}
+@media(prefers-reduced-motion:no-preference){.cm{animation:in .25s ease-out}@keyframes in{from{opacity:0;transform:translateY(4px)}}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1>An AI reviewer that only reads what changed</h1>
+  <p class="lede">It comments on a pull request's diff, remembers what it already said, and on the next push reviews only the new commits. Step through a sample PR below, or paste your own diff.</p>
+  <div class="figs" id="figs"></div>
+</div></header>
+
+<main class="band" style="padding-top:0"><div class="wrap">
+  <div class="tabs" role="group" aria-label="Pushes">
+    <button id="t1" aria-pressed="true">Push 1: PR opened</button>
+    <button id="t2" aria-pressed="false">Push 2: two fixes and a new file</button>
+  </div>
+  <div class="stage">
+    <section class="card" aria-label="Pull request diff">
+      <div class="prhead"><h3>#42 Add login, validation and rate limiting</h3><span class="sha" id="scope"></span></div>
+      <div id="files"></div>
+    </section>
+    <aside class="card" aria-label="Review summary">
+      <h3>Review summary</h3>
+      <p class="note" id="sumline"></p>
+      <div class="counts"><div><b id="cNew">0</b><span>new</span></div><div><b id="cFix">0</b><span>fixed</span></div><div><b id="cOpen">0</b><span>still open</span></div></div>
+      <div id="lists"></div>
+      <details><summary>What the reviewer remembers</summary>
+        <p class="note">Stored as a hidden comment inside its own PR comment. No database.</p>
+        <pre class="mem" id="mem"></pre>
+      </details>
+      <div class="row"><select id="eng" aria-label="Review engine"><option value="rules">Offline rules engine</option></select><button id="rerun">Run again</button></div>
+      <p class="engine" id="engNote"></p>
+    </aside>
+  </div>
+</div></main>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>How it works</h2>
+  <div class="steps">
+    <div><b>PR opened or pushed</b><p>A GitHub Action starts on opened, synchronize and reopened events.</p></div>
+    <div><b>Only the new diff</b><p>It reads the last reviewed commit from its memory and fetches just last...head. A force push falls back to the full diff.</p></div>
+    <div><b>Claude reviews</b><p>Line-numbered hunks plus the list of open issues go to Claude, which answers in a fixed JSON schema.</p></div>
+    <div><b>Comments and memory</b><p>Inline comments on the right lines, a sticky summary, replies on fixed issues, and the new state saved in that summary.</p></div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>What incremental review saves on push 2</h2>
+  <div class="bars" id="bars"></div>
+  <p class="note">Measured on this sample PR with <code>examples/measure.py</code>. Tokens are estimated as characters divided by 4.</p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Review your own diff</h2>
+  <p>Paste the output of <code>git diff</code>. Results appear in the pull request view above.</p>
+  <textarea id="own" spellcheck="false" aria-label="Your diff"></textarea>
+  <div class="row"><button class="go" id="ownGo">Review this diff</button><span class="note" id="ownNote"></span></div>
+</div></section>
+
+<footer class="band" style="padding-top:0"><div class="wrap"><p class="note" id="foot">Built with Python, GitHub Actions and the Claude API.</p></div></footer>
+
+<script id="data" type="application/json">__DATA__</script>
+<script>
+{
+const DATA = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---------- unified diff parser (same rules as reviewer/diff_parser.py)
+function parseDiff(text){
+  const files=[]; let f=null, h=null, o=0, n=0;
+  for (const raw of text.split('\n')){
+    if (raw.startsWith('diff --git ')){ const m=raw.match(/ b\/(.+)$/); f={path:m?m[1]:raw.slice(11),hunks:[],isNew:false,deleted:false,binary:false}; files.push(f); h=null; continue; }
+    if (!f) { if (raw.startsWith('+++ ')){ f={path:raw.slice(4).replace(/^b\//,'').split('\t')[0],hunks:[],isNew:false,deleted:false,binary:false}; files.push(f);} continue; }
+    const hm = raw.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hm){ h={header:raw,lines:[]}; f.hunks.push(h); o=+hm[1]; n=+hm[2]; continue; }
+    if (!h){ if (raw.startsWith('new file')) f.isNew=true; if (raw.startsWith('deleted file')) f.deleted=true; if (raw.startsWith('Binary')) f.binary=true; continue; }
+    if (raw.startsWith('\\')) continue;
+    const k = raw[0] || ' ', c = raw.slice(1);
+    if (k==='+') h.lines.push({k,c,n:n++}); else if (k==='-') h.lines.push({k,c,o:o++}); else if (k===' ') {h.lines.push({k:' ',c,n:n++}); o++;}
+  }
+  return files;
+}
+const added = f => new Set(f.hunks.flatMap(h=>h.lines.filter(l=>l.k==='+').map(l=>l.n)));
+const shown = f => new Set(f.hunks.flatMap(h=>h.lines.filter(l=>l.k!=='-').map(l=>l.n)));
+function render(files){
+  return files.filter(f=>!f.binary&&!f.deleted).map(f=>'### File: '+f.path+(f.isNew?' (new file)':'')+'\n'+
+    f.hunks.map(h=>h.header+'\n'+h.lines.map(l=>(l.n!=null?String(l.n).padStart(5):'     ')+' '+l.k+' '+l.c).join('\n')).join('\n')).join('\n\n');
+}
+
+// ---------- engines
+const RULES = DATA.rules.map(r=>({re:new RegExp(r.pattern,r.flags),sev:r.severity,cat:r.category,title:r.title,msg:r.message}));
+function rulesEngine(files, previous){
+  const findings=[], resolved=[];
+  for (const f of files){
+    const removed=[];
+    for (const h of f.hunks) for (const l of h.lines){
+      if (l.k==='-'){ removed.push(l.c); continue; }
+      if (l.k!=='+') continue;
+      const r = RULES.find(r=>r.re.test(l.c));
+      if (r) findings.push({path:f.path,line:l.n,severity:r.sev,category:r.cat,title:r.title,message:r.msg,suggestion:''});
+    }
+    for (const p of previous.filter(p=>p.path===f.path)){
+      const r = RULES.find(r=>r.title===p.title);
+      if (r && removed.some(c=>r.re.test(c))) resolved.push(p.id);
+    }
+  }
+  return {summary:'The rules engine found '+findings.length+' potential issue(s).',findings,resolved_ids:resolved};
+}
+let sample=null;
+async function claudeEngine(files, previous, incremental){
+  const prev = previous.length ? previous.map(p=>`- id=${p.id} | ${p.path}:${p.line} | ${p.severity} ${p.category} | ${p.title}`).join('\n') : 'None.';
+  const prompt = DATA.system + '\n\n' +
+    (incremental ? 'This PR was reviewed before. The diff below contains ONLY the changes pushed since the last review.' : 'This is the full diff of the pull request.') +
+    '\n\n<already_reported>\n' + prev + '\n</already_reported>\n\n<diff>\n' + render(files) + '\n</diff>\n\n' +
+    'Answer with JSON only, exactly this shape: {"summary": string, "findings": [{"path": string, "line": integer, "severity": "high"|"medium"|"low", "category": "bug"|"security"|"suggestion", "title": string, "message": string, "suggestion": string}], "resolved_ids": [string]}';
+  const v = await sample.json(prompt, {modelTier:'default'});
+  return {summary:String(v?.summary||''),findings:Array.isArray(v?.findings)?v.findings:[],resolved_ids:Array.isArray(v?.resolved_ids)?v.resolved_ids.map(String):[]};
+}
+
+// ---------- memory, anchoring and de-duplication (mirrors reviewer/core.py)
+const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+let seq = 0;
+function anchor(f, file){
+  const a = added(file); if (a.has(f.line)) return f.line;
+  if (shown(file).has(f.line)) return null;
+  let best=null; for (const n of a) if (best===null || Math.abs(n-f.line)<Math.abs(best-f.line)) best=n;
+  return best!==null && Math.abs(best-f.line)<=3 ? best : null;
+}
+const isDup = (c, open) => open.some(o=>o.path===c.path&&o.category===c.category&&(Math.abs(o.line-c.line)<=3||(norm(o.title)===norm(c.title)&&Math.abs(o.line-c.line)<=40)));
+function apply(state, files, raw, sha){
+  const open = state.findings.filter(f=>f.status==='open');
+  const shownIds = new Set(open.filter(o=>files.some(f=>f.path===o.path)).map(o=>o.id));
+  const resolved=[];
+  for (const id of raw.resolved_ids){ const f=state.findings.find(x=>x.id===id&&x.status==='open'); if (f&&shownIds.has(id)){ f.status='fixed'; f.fixed_in=sha; resolved.push(f);} }
+  const fresh=[]; let repeats=0;
+  for (const r of raw.findings){
+    const sev=String(r.severity).toLowerCase(), cat=String(r.category).toLowerCase();
+    if (!['high','medium','low'].includes(sev)||!['bug','security','suggestion'].includes(cat)) continue;
+    const file = files.find(f=>f.path===String(r.path).replace(/^\.\//,'')); if (!file) continue;
+    const line = anchor({line:+r.line}, file); if (line===null) continue;
+    const f = {id:'f'+(++seq),path:file.path,line,severity:sev,category:cat,title:String(r.title),message:String(r.message),suggestion:String(r.suggestion||''),status:'open',first_seen:sha};
+    if (isDup(f, state.findings.filter(x=>x.status==='open')) || fresh.some(x=>x.path===f.path&&x.line===f.line)) { repeats++; continue; }
+    fresh.push(f);
+  }
+  state.findings.push(...fresh);
+  state.last_reviewed_sha = sha;
+  state.runs.push({sha, mode: state.runs.length ? 'incremental' : 'full', new: fresh.length, fixed: resolved.length});
+  return {fresh, resolved, repeats, summary: raw.summary};
+}
+
+// ---------- UI
+const PUSHES = [
+  {sha:DATA.sha1, diff:DATA.push1, pr:DATA.push1, label:'Full diff at '},
+  {sha:DATA.sha2, diff:DATA.push2, pr:DATA.push2full, label:'Only commits since '+DATA.sha1.slice(0,7)+', up to '},
+];
+let state, results=[], current=0, busy=false;
+const ICON = {high:'High', medium:'Medium', low:'Low'};
+
+function commentHTML(f){
+  return `<div class="cm ${f.severity}"><div class="t">${esc(f.title)}</div><div class="tag">${ICON[f.severity]} · ${esc(f.category)}</div><p>${esc(f.message)}</p>${f.suggestion?`<pre>${esc(f.suggestion)}</pre>`:''}</div>`;
+}
+function drawDiff(files, comments, ownLabel){
+  const byLine = {}; for (const c of comments) (byLine[c.path+':'+c.line] ||= []).push(c);
+  $('files').innerHTML = files.filter(f=>!f.binary).map(f=>{
+    const rows = f.hunks.map(h=>`<tr class="h"><td class="n"></td><td>${esc(h.header)}</td></tr>`+h.lines.map(l=>{
+      const cls = l.k==='+'?'a':l.k==='-'?'d':'';
+      const cm = l.n!=null && l.k==='+' ? (byLine[f.path+':'+l.n]||[]).map(c=>`<tr class="c"><td colspan="2">${commentHTML(c)}</td></tr>`).join('') : '';
+      return `<tr class="${cls}"><td class="n">${l.n??''}</td><td>${esc(l.k+' '+l.c)}</td></tr>`+cm;
+    }).join('')).join('');
+    return `<div class="file"><div class="fname">${esc(f.path)}</div><div class="diff"><table>${rows}</table></div></div>`;
+  }).join('') || '<p class="fold">No reviewable changes.</p>';
+}
+function drawSide(res){
+  const snap = res.snap || state;
+  const open = snap.findings.filter(f=>f.status==='open');
+  $('cNew').textContent = res.fresh.length; $('cFix').textContent = res.resolved.length; $('cOpen').textContent = open.length;
+  $('sumline').textContent = res.summary + (res.repeats ? ` ${res.repeats} repeated comment(s) were held back.` : '');
+  const freshIds = new Set(res.fresh.map(f=>f.id));
+  const older = open.filter(f=>!freshIds.has(f.id));
+  $('lists').innerHTML =
+    (res.resolved.length?'<h3>Fixed since last review</h3><ul class="list">'+res.resolved.map(f=>`<li class="fixed">Fixed: <s>${esc(f.path)}:${f.line} ${esc(f.title)}</s></li>`).join('')+'</ul>':'') +
+    (older.length?'<h3>Still open from earlier</h3><ul class="list">'+older.map(f=>`<li>${esc(f.path)}:${f.line} ${esc(f.title)}</li>`).join('')+'</ul>':'');
+  $('mem').textContent = JSON.stringify({last_reviewed_sha:snap.last_reviewed_sha, findings:snap.findings.map(({id,path,line,severity,category,title,status})=>({id,path,line,severity,category,title,status})), runs:snap.runs}, null, 2);
+}
+function show(i){
+  current=i; $('t1').setAttribute('aria-pressed', i===0); $('t2').setAttribute('aria-pressed', i===1);
+  const r = results[i]; if (!r) return;
+  $('scope').textContent = r.scope;
+  drawDiff(r.files, r.fresh); drawSide(r);
+}
+async function runAll(){
+  if (busy) return; busy=true; $('rerun').disabled=true; $('ownGo').disabled=true;
+  const eng = $('eng').value; state={last_reviewed_sha:'',findings:[],runs:[]}; results=[]; seq=0;
+  try{
+    for (let i=0;i<PUSHES.length;i++){
+      const p=PUSHES[i]; const files=parseDiff(p.diff);
+      const previous=state.findings.filter(f=>f.status==='open');
+      $('engNote').textContent = eng==='claude' ? `Claude is reviewing push ${i+1}...` : '';
+      const raw = eng==='claude' ? await claudeEngine(files, previous, i>0) : rulesEngine(files, previous);
+      const res = apply(state, files, raw, p.sha);
+      results.push({...res, files, scope:p.label+p.sha.slice(0,7), snap:JSON.parse(JSON.stringify(state))});
+      if (i===current) show(i);
+    }
+    $('engNote').textContent = eng==='claude' ? 'Reviewed live by Claude.' : engineNote();
+  }catch(e){
+    $('engNote').innerHTML = '<span class="err">'+esc(e?.code==='rate_limited'?'Claude is busy. Try again in a minute.':(e?.message||'The review failed.'))+'</span>';
+  }
+  show(current); busy=false; $('rerun').disabled=false; $('ownGo').disabled=false;
+}
+function engineNote(){ return sample ? 'Switch to Claude for a live review.' : 'Live Claude reviews run when this page is opened in Claude. The rules engine here is the offline engine from the repo.'; }
+
+async function reviewOwn(){
+  const text=$('own').value; const files=parseDiff(text).filter(f=>!f.binary&&!f.deleted&&f.hunks.length);
+  if (!files.length){ $('ownNote').textContent='That does not look like a unified diff.'; return; }
+  if (render(files).length>60000){ $('ownNote').textContent='That diff is large; the demo reviews up to about 60,000 characters.'; return; }
+  busy=true; $('ownGo').disabled=true; $('ownNote').textContent = $('eng').value==='claude'?'Claude is reviewing...':'';
+  try{
+    const own={last_reviewed_sha:'',findings:[],runs:[]}; const saved=state; state=own;
+    const raw = $('eng').value==='claude' ? await claudeEngine(files, [], false) : rulesEngine(files, []);
+    const res = apply(state, files, raw, 'your-diff'); res.snap = JSON.parse(JSON.stringify(state));
+    $('t1').setAttribute('aria-pressed',false); $('t2').setAttribute('aria-pressed',false);
+    $('scope').textContent='Your diff'; drawDiff(files,res.fresh); drawSide(res); state=saved;
+    $('ownNote').textContent = res.fresh.length+' comment(s). Shown in the pull request view above.';
+    document.querySelector('main').scrollIntoView({behavior:'smooth'});
+  }catch(e){ $('ownNote').textContent = e?.code==='rate_limited'?'Claude is busy. Try again in a minute.':'The review failed.'; }
+  busy=false; $('ownGo').disabled=false;
+}
+
+$('figs').innerHTML = DATA.figs.map(f=>`<div class="fig"><b>${esc(f[0])}</b><span>${esc(f[1])}</span></div>`).join('');
+$('bars').innerHTML = DATA.bars.map(b=>`<div class="bar"><div class="lbl"><span>${esc(b.label)}: re-review whole PR</span><b>${b.full.toLocaleString()}</b></div><div class="track"><div class="fill" style="width:${b.full/b.max*100}%"></div></div>
+  <div class="lbl"><span>${esc(b.label)}: incremental</span><b>${b.inc.toLocaleString()}</b></div><div class="track"><div class="fill p" style="width:${b.inc/b.max*100}%"></div></div></div>`).join('');
+$('own').value = DATA.push1;
+$('t1').addEventListener('click',()=>show(0));
+$('t2').addEventListener('click',()=>show(1));
+$('rerun').addEventListener('click',runAll);
+$('eng').addEventListener('change',runAll);
+$('ownGo').addEventListener('click',reviewOwn);
+$('engNote').textContent = engineNote();
+if (DATA.repo) $('foot').innerHTML = 'Built with Python, GitHub Actions and the Claude API. <a href="'+esc(DATA.repo)+'">Source on GitHub</a>.';
+runAll();
+
+window.claude?.use?.('sample').then(s=>{
+  if (!s) return; sample=s;
+  const o=document.createElement('option'); o.value='claude'; o.textContent='Claude (live)'; $('eng').prepend(o);
+  $('engNote').textContent = engineNote();
+}).catch(()=>{});
+}
+</script>
+</body>
+</html>

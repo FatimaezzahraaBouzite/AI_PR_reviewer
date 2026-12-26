@@ -1,0 +1,41 @@
+diff --git a/app/admin.py b/app/admin.py
+new file mode 100644
+index 0000000..461b149
+--- /dev/null
++++ b/app/admin.py
+@@ -0,0 +1,5 @@
++def run_report(session, expression):
++    """Evaluate a reporting expression sent by the admin dashboard."""
++    if not session:
++        raise PermissionError("login required")
++    return eval(expression)
+diff --git a/app/auth.py b/app/auth.py
+index e5d3618..0381090 100644
+--- a/app/auth.py
++++ b/app/auth.py
+@@ -1,4 +1,5 @@
+ import hashlib
++import hmac
+ import logging
+ 
+ from app.db import connect
+@@ -15,7 +16,9 @@ def hash_password(password, salt):
+ 
+ def find_user(username):
+     conn = connect()
+-    cur = conn.execute(f"SELECT id, password_hash, salt, attempts FROM users WHERE name = '{username}'")
++    cur = conn.execute(
++        "SELECT id, password_hash, salt, attempts FROM users WHERE name = ?", (username,)
++    )
+     return cur.fetchone()
+ 
+ 
+@@ -26,7 +29,7 @@ def login(username, password):
+     user_id, password_hash, salt, attempts = row
+     if attempts > MAX_ATTEMPTS:
+         raise PermissionError("account locked")
+-    if hash_password(password, salt) == password_hash:
++    if hmac.compare_digest(hash_password(password, salt), password_hash):
+         return create_session(user_id)
+     record_failed_attempt(user_id)
+     return None

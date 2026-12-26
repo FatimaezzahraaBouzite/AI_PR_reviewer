@@ -1,0 +1,197 @@
+diff --git a/app/admin.py b/app/admin.py
+new file mode 100644
+index 0000000..461b149
+--- /dev/null
++++ b/app/admin.py
+@@ -0,0 +1,5 @@
++def run_report(session, expression):
++    """Evaluate a reporting expression sent by the admin dashboard."""
++    if not session:
++        raise PermissionError("login required")
++    return eval(expression)
+diff --git a/app/auth.py b/app/auth.py
+new file mode 100644
+index 0000000..0381090
+--- /dev/null
++++ b/app/auth.py
+@@ -0,0 +1,49 @@
++import hashlib
++import hmac
++import logging
++
++from app.db import connect
++
++log = logging.getLogger(__name__)
++
++SECRET_KEY = "s3cr3t-signing-key-123"
++MAX_ATTEMPTS = 5
++
++
++def hash_password(password, salt):
++    return hashlib.sha256((salt + password).encode()).hexdigest()
++
++
++def find_user(username):
++    conn = connect()
++    cur = conn.execute(
++        "SELECT id, password_hash, salt, attempts FROM users WHERE name = ?", (username,)
++    )
++    return cur.fetchone()
++
++
++def login(username, password):
++    row = find_user(username)
++    if row is None:
++        return None
++    user_id, password_hash, salt, attempts = row
++    if attempts > MAX_ATTEMPTS:
++        raise PermissionError("account locked")
++    if hmac.compare_digest(hash_password(password, salt), password_hash):
++        return create_session(user_id)
++    record_failed_attempt(user_id)
++    return None
++
++
++def record_failed_attempt(user_id):
++    try:
++        conn = connect()
++        conn.execute("UPDATE users SET attempts = attempts + 1 WHERE id = ?", (user_id,))
++        conn.commit()
++    except:
++        pass
++
++
++def create_session(user_id):
++    # TODO: sign the session token with SECRET_KEY
++    return f"session-{user_id}"
+diff --git a/app/rate_limit.py b/app/rate_limit.py
+new file mode 100644
+index 0000000..02cf15a
+--- /dev/null
++++ b/app/rate_limit.py
+@@ -0,0 +1,25 @@
++"""A small in-memory sliding-window rate limiter for the login endpoint."""
++
++import time
++from collections import defaultdict, deque
++
++
++class RateLimiter:
++    def __init__(self, max_requests: int, window_seconds: float, clock=time.monotonic):
++        self.max_requests = max_requests
++        self.window = window_seconds
++        self.clock = clock
++        self._hits: dict[str, deque] = defaultdict(deque)
++
++    def allow(self, key: str) -> bool:
++        now = self.clock()
++        hits = self._hits[key]
++        while hits and now - hits[0] >= self.window:
++            hits.popleft()
++        if len(hits) >= self.max_requests:
++            return False
++        hits.append(now)
++        return True
++
++    def reset(self, key: str) -> None:
++        self._hits.pop(key, None)
+diff --git a/app/validators.py b/app/validators.py
+new file mode 100644
+index 0000000..fee0ff1
+--- /dev/null
++++ b/app/validators.py
+@@ -0,0 +1,41 @@
++"""Input validation for the signup and login forms."""
++
++import re
++
++USERNAME_RE = re.compile(r"^[a-z0-9_]{3,32}$")
++EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", re.IGNORECASE)
++MIN_PASSWORD_LENGTH = 12
++
++
++class ValidationError(ValueError):
++    """Raised when a form field is invalid."""
++
++
++def validate_username(username: str) -> str:
++    username = username.strip().lower()
++    if not USERNAME_RE.match(username):
++        raise ValidationError("Usernames are 3-32 characters: letters, digits and underscores.")
++    return username
++
++
++def validate_email(email: str) -> str:
++    email = email.strip()
++    if not EMAIL_RE.match(email):
++        raise ValidationError("Enter a valid email address.")
++    return email
++
++
++def validate_password(password: str) -> str:
++    if len(password) < MIN_PASSWORD_LENGTH:
++        raise ValidationError(f"Passwords need at least {MIN_PASSWORD_LENGTH} characters.")
++    if password.isdigit() or password.isalpha():
++        raise ValidationError("Use a mix of letters and numbers or symbols.")
++    return password
++
++
++def validate_signup(form: dict) -> dict:
++    return {
++        "username": validate_username(form.get("username", "")),
++        "email": validate_email(form.get("email", "")),
++        "password": validate_password(form.get("password", "")),
++    }
+diff --git a/tests/test_rate_limit.py b/tests/test_rate_limit.py
+new file mode 100644
+index 0000000..b148873
+--- /dev/null
++++ b/tests/test_rate_limit.py
+@@ -0,0 +1,15 @@
++from app.rate_limit import RateLimiter
++
++
++def test_blocks_after_limit_and_recovers():
++    now = [0.0]
++    rl = RateLimiter(max_requests=2, window_seconds=10, clock=lambda: now[0])
++    assert rl.allow("ip") and rl.allow("ip")
++    assert not rl.allow("ip")
++    now[0] = 10.0
++    assert rl.allow("ip")
++
++
++def test_keys_are_independent():
++    rl = RateLimiter(max_requests=1, window_seconds=60)
++    assert rl.allow("a") and rl.allow("b")
+diff --git a/tests/test_validators.py b/tests/test_validators.py
+new file mode 100644
+index 0000000..49958f0
+--- /dev/null
++++ b/tests/test_validators.py
+@@ -0,0 +1,26 @@
++import pytest
++
++from app.validators import ValidationError, validate_email, validate_password, validate_username
++
++
++def test_username_is_normalised():
++    assert validate_username("  Fatima_01 ") == "fatima_01"
++
++
++@pytest.mark.parametrize("bad", ["ab", "has space", "x" * 33, "dash-name"])
++def test_bad_usernames(bad):
++    with pytest.raises(ValidationError):
++        validate_username(bad)
++
++
++def test_email():
++    assert validate_email("a@b.co") == "a@b.co"
++    with pytest.raises(ValidationError):
++        validate_email("not-an-email")
++
++
++def test_password_rules():
++    assert validate_password("correct-horse-42")
++    for bad in ["short1!", "onlyletterslong", "123456789012"]:
++        with pytest.raises(ValidationError):
++            validate_password(bad)
